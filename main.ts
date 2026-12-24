@@ -1,45 +1,36 @@
-// BotArena entry program (Node 22, standard library only): hands in
-// the replayable sealed-bid duel arena in game/ — 30 delivery orders
-// (size 1-5, ceiling 8-28), each bot starts on 24 capacity, hidden
-// integer bids valid only above cost 3/unit and at/below the ceiling,
-// lowest valid bid wins, equal bids go to the fixed left-seat
-// priority (named in the log and its hash), winner earns bid - cost,
-// and the same orders replay with seats swapped. Six deterministic
-// built-in bots (Sprint volume, Marge margin, Taktik adaptive,
-// Zufall-fix seeded-random, Sniper, Banker), five screens: Arena
-// live duel (choose A/B/seed, step/play/pause/back), Replay from
-// seed with why-won/lost per order and seed + duel-log hash,
-// round-robin Leaderboard (both seat orders, W/D/L, 3/1 league
-// points, average score), Version comparison X vs Y against the same
-// three opponents on the same seeds with changed orders listed, and
-// a Developer page (bot interface docs, custom-bot builder, JSON
-// export/import of the full duel log with hash verification).
-// Plain static files a desktop browser loads offline (game/index.html
-// and its ES modules, no library and no network request). It copies
-// game/ and screenshots/ from beside this file to /output and writes
-// /output/dossier.json, the summary the judge reads, with the
-// vendored make.fun library. The four screenshots are real headless-
-// Chromium renders of the app's own ?shot= scenes: live duel mid-leg,
-// replay stepped to a tie order, leaderboard, version comparison —
-// seed and duel-log hash readable in the first two.
-//
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// BotArena v2 — make.fun kit entry point (Node 22, standard library only).
+// Writes game/ (explicit allowlist only, so leftover files in the repo can
+// never leak into the dossier), screenshots/ (from embedded base64 data,
+// since the repo snapshot is text-only) and dossier.json to the output dir.
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  buildDossier,
+  DOSSIER_MAX_BYTES,
+  DOSSIER_MAX_IMAGES,
+  DossierError,
+  GAME_PATH_MAX_BYTES,
+  INDEX_HTML_MAX_BYTES,
+  type DossierCaps,
+} from "./vendor/makefun-game.ts";
+import { SCREENSHOTS } from "./screenshots-data.ts";
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
+const repoRoot = dirname(fileURLToPath(import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? process.env.OUTPUT_DIR ?? "/output";
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+// Allowlist: exactly the v2 game files, nothing else from game/.
+const GAME_FILES = ["index.html"];
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+mkdirSync(join(out, "game"), { recursive: true });
+mkdirSync(join(out, "screenshots"), { recursive: true });
+
+for (const file of GAME_FILES) {
+  copyFileSync(join(repoRoot, "game", file), join(out, "game", file));
+}
+
+for (const [name, base64] of Object.entries(SCREENSHOTS)) {
+  writeFileSync(join(out, "screenshots", name), Buffer.from(base64, "base64"));
 }
 
 const caps: DossierCaps = {
@@ -49,10 +40,20 @@ const caps: DossierCaps = {
   game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
 };
+
 try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-} catch (err) {
-  if (!(err instanceof DossierError)) throw err;
-  console.error(`dossier refused: ${err.message}`);
-  process.exitCode = 1;
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, "dossier.json"), dossier);
+  console.log(
+    `BotArena v2: wrote game/${GAME_FILES.join(", game/")}, ` +
+      `${Object.keys(SCREENSHOTS).length} screenshots and dossier.json ` +
+      `(${dossier.length} bytes; caps: dossier<=${DOSSIER_MAX_BYTES}, ` +
+      `images<=${DOSSIER_MAX_IMAGES}, index<=${INDEX_HTML_MAX_BYTES}, ` +
+      `path<=${GAME_PATH_MAX_BYTES}) to ${out}`,
+  );
+} catch (error) {
+  if (error instanceof DossierError) {
+    console.error(`Dossier error: ${error.message}`);
+  }
+  throw error;
 }

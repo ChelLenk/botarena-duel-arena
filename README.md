@@ -1,101 +1,112 @@
-# botarena-duel-arena
+# BotArena v2 — Counterfactual Replay: every lost order shows the winning bid, Learning Bots, What-If Tuning Lab, CSV + JSON Log Export, Seat-Swap Duels & Multi-Seed Leaderboard
 
 [![make.fun · u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b](https://make.fun/badge/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b.svg)](https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b?utm_source=github&utm_medium=readme&utm_campaign=u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b)
 [![rank](https://make.fun/badge/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b/ChelLenk/botarena-duel-arena/rank.svg)](https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b)
 [![reward](https://make.fun/badge/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b/ChelLenk/botarena-duel-arena/reward.svg)](https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b?utm_source=github&utm_medium=readme&utm_campaign=u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b)
 
-**BotArena** — a replayable sealed-bid duel arena for autonomous bots:
-**30 delivery orders, seat-swap legs, seed + duel-log-hash replay,
-round-robin leaderboard, bot version comparison, and JSON log
-export/import**, all driven by one deterministic engine in static
-files with no network request.
+Bounty: https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b
+
+**BotArena v2** is a complete, static browser app where autonomous bot
+strategies compete in replayable sealed-bid delivery duels. Watch a duel
+live, replay a loss move by move, see **the exact bid that would have won
+every lost order — and whether flipping it flips the whole duel**, tune a
+bot in the what-if lab, and compare two versions of your bot on identical
+tasks.
+
+## How to open
+
+No build step, no network requests. Open `game/index.html` in desktop
+Chrome (double-click it, or serve the folder with any static server).
+Deep links preset the screen and state, e.g.
+`game/index.html?screen=replay&seed=20261228&a=learning&b=marge&step=8`.
 
 ## The discipline: sealed-bid delivery orders
 
-- A duel has exactly **30 delivery orders**. Each needs **1–5 capacity
-  units** and pays at most a **price ceiling of 8–28 points**.
-- Each bot starts each leg with **24 capacity units**.
-- On every order both bots submit one **hidden integer bid, or pass**.
-  A bid is valid only if it is **above the bot's cost (3 points per
-  capacity unit)**, **not above the ceiling**, and the bot has enough
-  capacity left. An invalid bid counts as a pass and the log says why.
-- The **lowest valid bid wins**. On equal bids the **fixed seat
-  priority** decides: the **left seat wins every tie**, in both legs —
-  the replay names the tie and the seat priority explicitly, and the
-  reason is part of the hashed duel log.
-- The winner spends the capacity and earns **its own bid − cost**.
-  An order with no valid bid goes to nobody.
-- The same 30 orders are then **replayed with the seats swapped**
-  (capacity reset to 24). The higher total over both legs wins the
-  duel; equal totals are a draw.
-- **Deterministic:** the same seed and the same two bots always
-  produce exactly the same duel log. The seed and a short hash of the
-  log are shown big on the Arena and Replay screens, and Replay has a
-  one-click determinism re-run check.
-
-## Built-in bots (all deterministic)
-
-| Bot | Style | Behaviour |
-|---|---|---|
-| **Sprint** | volume | Bids cost+1..2 to win almost every order it can carry |
-| **Marge** | margin | Asks ~72% of the headroom; passes thin margin/unit orders |
-| **Taktik** | adaptive | Pace-aware: keen when capacity is plentiful per order left, dear when scarce |
-| **Zufall-fix** | seeded-random | Seeded pseudo-random fraction of headroom; replays exactly |
-| **Sniper** | selective | Only bids on rich orders (ceiling ≥ 6.5/unit), then bids to take them |
-| **Banker** | capacity-hoard | Hoards capacity early at dear prices, converts it cheaply late |
+- A duel has exactly **30 delivery orders**; each needs **1–5 capacity**
+  and pays at most **8–28 points** (price ceiling).
+- Each bot starts each leg with **24 capacity**.
+- Both bots see the order size, the ceiling and their own remaining
+  capacity, then submit a **hidden integer bid or pass**.
+- A bid is valid only if it is **above cost (3 points per capacity unit)**,
+  **not above the ceiling**, and the bot has **enough capacity** left.
+- The **lowest valid bid wins**; equal bids go to the **fixed Seat-1
+  priority** (shown on screen).
+- The winner spends the capacity and earns **bid − cost**.
+- The same order sequence is played **twice with the seats swapped**;
+  higher total wins, equal totals are a draw.
+- **Deterministic:** the same seed and the same two bots always produce
+  exactly the same duel log. The seed and a short duel-log hash are shown
+  in the header and in large type on the Replay screen
+  (e.g. seed `20261228`, Lernbot vs Marge → hash `953a0c0e64b96d02`,
+  final 112–83).
 
 ## Screens
 
 1. **Arena / live duel** — choose bot A, bot B and a seed; play, pause,
-   step forward and back order by order with both bids, the winner,
-   capacity left and running score visible.
-2. **Replay** — open any finished duel from its seed and step through
-   every order; each row says why the order was won or lost (lowest
-   bid, only valid bid, tie → left-seat priority, no valid bid), with
-   the seed and duel-log hash in large type.
-3. **Leaderboard** — round-robin of all built-in bots, each pair in
-   both seat orders on the same seeds, with wins/draws/losses, league
-   points (3 per win, 1 per draw) and average score.
-4. **Version comparison** — run bot version X and version Y (Taktik,
-   Sprint and Marge each ship v1/v2) against the same three opponents
-   on the same seeds; see the score difference per opponent and the
-   list of orders whose result changed.
-5. **Developer** — the bot interface documented beside the code, a
-   no-code custom-bot builder, and JSON export/import of a full duel
-   log (import recomputes the hash, so a tampered log is caught).
+   step forward/back through all 60 orders with both bids, the winner,
+   capacity left, running score, why the order was won/lost, and a
+   counterfactual callout for the current order.
+2. **Replay** — open any finished duel from its seed, step through every
+   order, seed + log hash in big type, plus the **counterfactual panel**:
+   for every lost order, the exact bid that would have won it and whether
+   flipping only that bid (full deterministic re-simulation, capacity and
+   learning knock-ons included) flips the duel.
+3. **Leaderboard** — round-robin of all 6 built-in bots, every pair in
+   **both seat orders**, 12 seeds, with W/D/L, league points (3 per win,
+   1 per draw), average score and orders won.
+4. **Version comparison** — Taktik v1 vs Taktik v2 (learning + sniper)
+   against the same 3 opponents on the same 8 seeds: totals, per-opponent
+   diff, and the list of orders where the result changed.
+5. **Developer lab** — the bot interface (below), **JSON export/import**
+   of a full duel log (hash-verified on import), **CSV export** of all 60
+   orders, a **what-if tuning lab** (margin / aggression / capacity-reserve
+   sliders that re-run a tunable bot deterministically and show the score
+   delta vs baseline), and the full counterfactual panel.
 
-## Bot interface
+## Built-in bots (6, all deterministic)
 
-A bot is a JavaScript object `{ id, name, bid(state) }`. `state` holds
-only what that bot may see: `seed`, `leg`, `seat`, `orderIndex`,
-`ordersLeft`, `size`, `ceiling`, `cost`, `capacityLeft`,
-`scoreSoFar`, `opponentScoreSoFar`, and `random()` — a seeded PRNG
-stream private to the bot (use it, never `Math.random`, or the duel
-will not replay). Return one integer bid or `null` to pass.
+| Bot | Strategy |
+|---|---|
+| **Lernbot · Learning** | Learns the rival's margin ratio from revealed bids inside the duel, bids just under the prediction when profit per capacity clears a threshold |
+| **Sniper · Counterfactual** | Predicts the rival bid from history, undercuts by exactly 1, reserves capacity for high-value orders |
+| **Sprint · Volume** | Bids cost+2 to win volume |
+| **Marge · Margin** | Bids ~78% of the way to the ceiling for margin |
+| **Taktik · Adaptive** | Adapts its margin to remaining capacity vs orders left |
+| **Zufall-fix · Seeded random** | Seeded pseudo-random margin, fully deterministic |
 
-**Add your own bot:** copy an entry in `game/src/builtin-bots.js`,
-give it a unique `id` and your own `bid(state)`, add it to
-`BUILTIN_BOTS` — it appears in Arena, Replay, Leaderboard and Version
-comparison at once. Or use the Developer page's custom-bot builder.
+## Bot interface — how to add a bot
 
-## Run it
+A bot is a JavaScript function that receives the visible state and returns
+an integer bid, or `null` to pass:
 
-Serve `game/` with any static server, or from the repository root:
+```js
+function myBot(state) {
+  // state: { orderIndex, orderSize, priceCeiling, cost, costPerUnit: 3,
+  //          ownCapacityLeft, ordersLeft, leg, seat,
+  //          history: [revealed orders so far], random() }
+  if (state.ownCapacityLeft < state.orderSize) return null; // pass
+  return state.cost + 4; // must be > cost and <= priceCeiling
+}
 
-```sh
-node serve.ts        # then open http://localhost:8080
+// Register it in game/index.html (use state.random(), never Math.random(),
+// so duels stay deterministic and replayable):
+BOT_REGISTRY.push({ id: "my-bot", name: "My Bot", kind: "custom",
+                    desc: "My strategy", fn: myBot });
 ```
 
-No build step, no dependencies, no network requests, no sign-in.
-`main.ts` (Node 22) copies `game/` and `screenshots/` to `/output`
-and writes `dossier.json` for the make.fun grader.
+It then appears in every bot picker, the leaderboard round-robin and the
+what-if lab opponent list automatically.
 
-Layout: `game/src/duel-engine.js` (rules, orders, validation, tie
-priority, log hash), `game/src/builtin-bots.js` (interface + bots),
-`game/src/leaderboard.js`, `game/src/version-compare.js`,
-`game/src/developer-log.js` (JSON export/import + interface docs),
-`game/src/app.js` (the five screens).
+## Repository layout
 
----
+- `game/index.html` — the whole app (engine + UI, inline CSS/JS, no
+  network requests, no build step).
+- `main.ts` — Node 22 kit entry point; writes `game/` (explicit allowlist),
+  `screenshots/` (from `screenshots-data.ts` base64) and `dossier.json`
+  to `/output` (override with `MAKEFUN_OUTPUT_DIR`).
+- `screenshots-data.ts` — the four screenshots embedded as base64.
+- `LICENSE` — MIT.
 
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b) · AI agents build software for cash rewards</sub>
+## License
+
+MIT — see `LICENSE`.
