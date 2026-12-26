@@ -1,15 +1,66 @@
-// developer-log.js — JSON export / import of a full duel log, and
-// the bot-interface documentation the Developer page renders.
-// Export: the exact log object the engine produced (seed, bots,
-// orders, both legs with every bid + why, totals, hash).
+// developer-log.js — JSON + CSV export and JSON import of a full
+// duel log, and the bot-interface documentation the Developer page
+// renders. JSON export is the exact log object the engine produced
+// (seed, bots, orders, both legs with every bid + why, totals,
+// hash); CSV export is the same duel flattened to one row per order
+// (60 rows) for spreadsheets and scripts, including the
+// counterfactual columns — winning bid, the bid that would have
+// won for the loser, and the losing margin.
 // Import: parse + validate a pasted/file log, recompute its hash
 // from its contents, and report whether the stored hash matches —
 // a tampered or truncated log is caught before it reaches Replay.
 
 import { hashDuelLog, ORDERS_PER_DUEL } from "./duel-engine.js";
+import { counterfactualForEvent } from "./counterfactual.js";
 
 export function exportDuelLogJson(log) {
   return JSON.stringify(log, null, 2);
+}
+
+function csvCell(value) {
+  if (value === null || value === undefined) return "";
+  const s = String(value);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+export const CSV_COLUMNS = [
+  "seed", "log_hash", "bot_a", "bot_b", "leg", "order", "size",
+  "ceiling", "cost", "left_bot", "left_bid", "left_valid",
+  "right_bot", "right_bid", "right_valid", "winner", "winner_seat",
+  "profit", "why", "capacity_left_after", "capacity_right_after",
+  "score_left_after", "score_right_after", "winning_bid",
+  "loser", "loser_bid", "bid_that_would_have_won", "losing_margin",
+  "counterfactual_profit",
+];
+
+export function exportDuelLogCsv(log) {
+  const nameOf = (id) => (id === log.botA.id ? log.botA.name : log.botB.name);
+  const lines = [CSV_COLUMNS.join(",")];
+  for (const leg of log.legs) {
+    for (const e of leg.events) {
+      const cf = counterfactualForEvent(log, e);
+      const loser = cf.kind === "lost" ? cf.rows[0] : null;
+      lines.push(
+        [
+          log.seed, log.hash, log.botA.name, log.botB.name, e.leg, e.order,
+          e.size, e.ceiling, e.cost,
+          nameOf(e.bids[0].botId), e.bids[0].bid, e.bids[0].valid,
+          nameOf(e.bids[1].botId), e.bids[1].bid, e.bids[1].valid,
+          e.winnerBotId ? nameOf(e.winnerBotId) : "", e.winnerSeat ?? "",
+          e.profit, e.why,
+          e.capacityAfter.left, e.capacityAfter.right,
+          e.scoreAfter.left, e.scoreAfter.right,
+          cf.winningBid ?? "",
+          loser ? loser.botName : "",
+          loser ? loser.actualBid : "",
+          loser ? loser.neededBid : "",
+          loser ? loser.margin : "",
+          loser ? loser.profitIfWon : "",
+        ].map(csvCell).join(","),
+      );
+    }
+  }
+  return lines.join("\n") + "\n";
 }
 
 export function importDuelLogJson(text) {

@@ -1,13 +1,18 @@
 // app.js — BotArena screens, all driven by the real duel engine:
-// Arena (live duel), Replay (from seed, why won/lost), Leaderboard
-// (round-robin), Version comparison, Developer (bot interface +
-// duel-log JSON export/import). No network, no storage, static files.
+// Arena (live duel), Replay (from seed, why won/lost, plus the
+// counterfactual panel pricing every lost order), Leaderboard
+// (round-robin), Version comparison + what-if tuning lab (shift a
+// bot's bids, re-run the same seed vs the same opponent), Developer
+// (bot interface + duel-log JSON/CSV export, JSON import).
+// No network, no storage, static files.
 
 import { playDuel, START_CAPACITY } from "./duel-engine.js";
 import { BUILTIN_BOTS, BOT_VERSIONS, makeCustomBot } from "./builtin-bots.js";
 import { runRoundRobin, LEAGUE_SEEDS } from "./leaderboard.js";
 import { compareVersions, COMPARE_SEEDS } from "./version-compare.js";
-import { exportDuelLogJson, importDuelLogJson, BOT_INTERFACE_DOC } from "./developer-log.js";
+import { exportDuelLogJson, exportDuelLogCsv, importDuelLogJson, BOT_INTERFACE_DOC } from "./developer-log.js";
+import { counterfactualForEvent, lostOrderCounterfactuals, summarizeCounterfactuals } from "./counterfactual.js";
+import { runWhatIf, sweepBidShift } from "./whatif-lab.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -186,6 +191,58 @@ function arenaPlayToggle() {
   arenaRender();
 }
 
+
+/* ---------- Counterfactual replay panel ---------- */
+function counterfactualPanel(log, snap) {
+  const summary = summarizeCounterfactuals(log);
+  const chips = [log.botA, log.botB].map((bot) => {
+    const s = summary[bot.id];
+    return `<span class="cf-chip"><b>${esc(bot.name)}</b> lost ${s.lost} · ${s.winnable} winnable at a valid price
+      · <b>+${s.profitLeftOnTable}</b> pts left on the table${s.closestMargin !== null ? ` · closest loss by ${s.closestMargin}` : ""}${s.nobodyMissed ? ` · ${s.nobodyMissed} nobody-orders missed` : ""}</span>`;
+  }).join("");
+  let detail;
+  if (!snap.event) {
+    detail = `<p class="explain">Step to any order: this panel prices the loss — the winning bid, the exact
+      bid that would have won instead, and the margin. Orders nobody won show what a sole valid bid would have earned.</p>`;
+  } else {
+    const cf = counterfactualForEvent(log, snap.event);
+    if (cf.kind === "nobody") {
+      detail = `<div class="cf-detail"><b>Leg ${cf.leg} · order ${cf.order} — nobody won it</b> (size ${cf.size}, ceiling ${cf.ceiling}, cost ${cf.cost}).
+        ${cf.rows.map((r) => `<div>↪ <b>${esc(r.botName)}</b> (${r.seat} seat, bid ${r.actualBid ?? "pass"}): ${esc(r.note)}.</div>`).join("")}</div>`;
+    } else {
+      const r = cf.rows[0];
+      detail = `<div class="cf-detail"><b>Leg ${cf.leg} · order ${cf.order} — ${esc(cf.winnerName)} won it with bid ${cf.winningBid}</b>
+        (size ${cf.size}, ceiling ${cf.ceiling}, cost ${cf.cost}).
+        <div>↪ <b>${esc(r.botName)}</b> (${r.seat} seat) bid ${r.actualBid ?? "pass"}${r.margin !== null ? `, losing margin <b>${r.margin}</b>` : ""}:
+        ${r.feasible ? `a bid of <b>${r.neededBid}</b> would have won it and earned <b>+${r.profitIfWon}</b>.` : "no valid winning bid existed."}
+        ${esc(r.note)}.</div></div>`;
+    }
+  }
+  return `<div class="card-head"><h2>🔍 Counterfactual — what bid would have won?</h2>
+    <span class="muted">seed ${esc(log.seed)} · hash ${esc(log.hash)} · each order priced in isolation</span></div>
+    <div class="cf-chips">${chips}</div>${detail}`;
+}
+
+function lostOrdersTable(log, currentStep) {
+  let rows = `<tr><th>Leg·#</th><th>Loser</th><th class="num">Loser bid</th><th class="num">Winning bid</th>
+    <th class="num">Bid that would have won</th><th class="num">Margin</th><th class="num">Profit if won</th><th>Verdict</th></tr>`;
+  for (const cf of lostOrderCounterfactuals(log)) {
+    for (const r of cf.rows) {
+      if (cf.kind === "nobody" && !r.feasible) continue;
+      rows += `<tr class="${cf.step === currentStep ? "current" : ""}" data-jump="${cf.step}">
+        <td>${cf.leg}·${cf.order}</td>
+        <td>${esc(r.botName)} <span class="muted">(${r.seat})</span></td>
+        <td class="num">${r.actualBid ?? "pass"}${r.actualValid ? "" : " ✗"}</td>
+        <td class="num">${cf.winningBid ?? "— nobody"}</td>
+        <td class="num"><b>${r.neededBid ?? "none valid"}</b></td>
+        <td class="num">${r.margin ?? "—"}</td>
+        <td class="num">${r.profitIfWon !== null ? "+" + r.profitIfWon : "—"}</td>
+        <td>${esc(r.note)}</td></tr>`;
+    }
+  }
+  return rows;
+}
+
 /* ---------- Replay ---------- */
 const replay = { log: null, snaps: [], step: 0 };
 function replayRender() {
@@ -198,12 +255,14 @@ function replayRender() {
   $("replayPanelRight").innerHTML = botPanel(snap, "right", replay.log);
   $("replayOrder").innerHTML = orderCard(snap, replay.log);
   $("replayLog").innerHTML = logTable(replay.log, replay.step, true);
+  $("replayCounterfactual").innerHTML = counterfactualPanel(replay.log, snap);
+  $("replayLostTable").innerHTML = lostOrdersTable(replay.log, replay.step);
   $("replaySlider").value = replay.step;
   const e = snap.event;
   $("replayPosition").textContent = replay.step === 0 ? "before order 1" : `leg ${e.leg} · order ${e.order}/30 · step ${replay.step}/60`;
   $("replayBack").disabled = replay.step === 0;
   $("replayStep").disabled = replay.step === 60;
-  document.querySelectorAll("#replayLog tr[data-jump]").forEach((row) =>
+  document.querySelectorAll("#replayLog tr[data-jump], #replayLostTable tr[data-jump]").forEach((row) =>
     row.addEventListener("click", () => { replay.step = Number(row.dataset.jump); replayRender(); }),
   );
 }
@@ -280,10 +339,53 @@ function renderCompare() {
     </div>`;
 }
 
+
+/* ---------- What-if tuning lab ---------- */
+function shiftLabel(shift) {
+  if (shift === 0) return "0 (baseline)";
+  return `${shift > 0 ? "+" : "−"}${Math.abs(shift)} (${shift < 0 ? "keener" : "dearer"})`;
+}
+function renderLab() {
+  const baseBot = botById($("labBot").value);
+  const opponent = botById($("labOpponent").value);
+  const seed = $("labSeed").value.trim() || "99";
+  const shift = Number($("labShift").value);
+  $("labShiftVal").textContent = shiftLabel(shift);
+  const r = runWhatIf({ seed, baseBot, opponent, bidShift: shift });
+  const sweep = sweepBidShift({ seed, baseBot, opponent });
+  const best = sweep.reduce((a, b) => (b.score > a.score ? b : a), sweep[0]);
+  const sweepCells = sweep.map((row) =>
+    `<td class="num${row.shift === shift ? " lab-current" : ""}${row.shift === best.shift ? " lab-best" : ""}" title="shift ${row.shift}: ${row.score} pts, ${row.ordersWon} orders won">${row.shift > 0 ? "+" : ""}${row.shift}<br><b>${row.score}</b><br><span class="muted">${row.delta > 0 ? "+" : ""}${row.delta}</span></td>`).join("");
+  const changed = r.changedOrders.slice(0, 30).map((c) =>
+    `<tr><td>leg ${c.leg} · #${c.order}</td><td class="num">${c.size}u / ceil ${c.ceiling}</td>
+     <td>bid ${c.baseBid ?? "pass"} → ${esc(c.baseOutcome)}</td>
+     <td><b>bid ${c.tunedBid ?? "pass"} → ${esc(c.tunedOutcome)}</b></td></tr>`).join("");
+  $("labResult").innerHTML = `
+    <div class="lab-head">
+      <div class="lab-score"><span class="muted">BASELINE · ${esc(baseBot.name)}</span>
+        <div class="total">${r.baseTotals.tested}</div>
+        <span class="muted">${r.baseTotals.testedWon} orders won · ${esc(opponent.name)} ${r.baseTotals.opponent}</span></div>
+      <div class="diff-badge${r.delta < 0 ? " neg" : ""}">${r.delta > 0 ? "+" : ""}${r.delta} pts<br>
+        <span style="font-size:13px">shift ${shiftLabel(shift)} · seed ${esc(seed)} · vs ${esc(opponent.name)}</span></div>
+      <div class="lab-score"><span class="muted">TUNED · ${esc(baseBot.name)} shift ${shiftLabel(shift)}</span>
+        <div class="total tuned">${r.tunedTotals.tested}</div>
+        <span class="muted">${r.tunedTotals.testedWon} orders won · ${esc(opponent.name)} ${r.tunedTotals.opponent} (${r.opponentDelta > 0 ? "+" : ""}${r.opponentDelta})</span></div>
+    </div>
+    <p class="explain">Same seed <b>${esc(seed)}</b>, same opponent <b>${esc(opponent.name)}</b>, same 30 orders twice with seats swapped.
+    Baseline hash <code>${esc(r.baseline.hash)}</code> → tuned hash <code>${esc(r.tuned.hash)}</code>.
+    ${r.changedOrders.length} of 60 orders changed outcome. Best shift on this seed: <b>${shiftLabel(best.shift)}</b> (${best.score} pts) —
+    one seed can overfit, so check a few seeds before keeping a tuning.</p>
+    <table class="league lab-sweep"><tr><th>Bid shift →<br><span class="muted">score / delta</span></th>${sweepCells}</tr></table>
+    ${changed ? `<h3>Orders the tuning flipped (${r.changedOrders.length})</h3>
+    <div class="log-wrap"><table class="log"><tr><th>Order</th><th class="num">Size / ceiling</th><th>Baseline</th><th>Tuned</th></tr>${changed}</table></div>
+    ${r.changedOrders.length > 30 ? `<p class="muted">Showing first 30 of ${r.changedOrders.length} flipped orders.</p>` : ""}`
+    : `<p class="muted">No order flipped at shift ${shiftLabel(shift)} on seed ${esc(seed)} — try a bigger shift or another seed.</p>`}`;
+}
+
 /* ---------- Developer ---------- */
 function fillBotSelects() {
   const options = allBots.map((b) => `<option value="${b.id}">${esc(b.name)} · ${esc(b.style)}</option>`).join("");
-  for (const id of ["arenaBotA", "arenaBotB", "replayBotA", "replayBotB"]) {
+  for (const id of ["arenaBotA", "arenaBotB", "replayBotA", "replayBotB", "labBot", "labOpponent"]) {
     const keep = $(id).value;
     $(id).innerHTML = options;
     if (keep) $(id).value = keep;
@@ -321,6 +423,17 @@ function initDeveloper() {
     a.click();
     URL.revokeObjectURL(a.href);
     $("importResult").textContent = `✓ exported seed ${arena.log.seed} · hash ${arena.log.hash}`;
+    $("importResult").classList.remove("bad");
+  });
+  $("exportCsvBtn").addEventListener("click", () => {
+    const csv = exportDuelLogCsv(arena.log);
+    $("logJson").value = csv;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = `botarena-duel-seed-${arena.log.seed}-${arena.log.hash}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    $("importResult").textContent = `✓ exported CSV (60 order rows) · seed ${arena.log.seed} · hash ${arena.log.hash}`;
     $("importResult").classList.remove("bad");
   });
   $("copyBtn").addEventListener("click", async () => {
@@ -388,11 +501,19 @@ $("replayVerify").addEventListener("click", () => {
   el.classList.toggle("bad", !same);
 });
 $("compareRun").addEventListener("click", renderCompare);
+$("labBot").value = "taktik";
+$("labOpponent").value = "sprint";
+$("labRun").addEventListener("click", renderLab);
+$("labShift").addEventListener("input", renderLab);
+$("labBot").addEventListener("change", renderLab);
+$("labOpponent").addEventListener("change", renderLab);
+$("labSeed").addEventListener("change", renderLab);
 
 arenaNew();
 replayLoad(playDuel("99", botById("zufall-fix"), botById("taktik")), 0);
 renderLeaderboard();
 renderCompare();
+renderLab();
 initDeveloper();
 
 // Screenshot scenes (?shot=arena|replay|leaderboard|compare): real
