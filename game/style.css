@@ -176,3 +176,47 @@ footer { max-width: 1240px; margin: 0 auto; padding: 10px 16px 22px; color: var(
   .duel-grid, .dev-grid, .compare-head { grid-template-columns: 1fr; }
   .seed-banner.huge .v { font-size: 34px; }
 }
+
+/* Counterfactual replay panel + what-if tuning lab (v3) */
+.cf-card { border-color: #6b4d12; background: linear-gradient(180deg, #241d33, var(--panel)); }
+.cf-card h2 { color: var(--amber); }
+.cf-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+.cf-chip {
+  background: #0e1628; border: 1px solid var(--line); border-radius: 999px;
+  padding: 5px 12px; font-size: 13px; color: var(--muted);
+}
+.cf-chip b { color: var(--text); }
+.cf-detail {
+  background: #12294d; border: 1px solid #2e5aa8; border-radius: 12px;
+  padding: 10px 14px; font-size: 14.5px;
+}
+.cf-detail b { color: var(--amber); }
+.lab-card { border-color: #14532d; }
+.lab-card h2 { color: var(--green); }
+.lab-head { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: stretch; margin: 8px 0; }
+.lab-score {
+  background: #0e1628; border: 1px solid var(--line); border-radius: 14px;
+  padding: 10px 14px; text-align: center;
+}
+.lab-score .total { font-size: 44px; font-weight: 900; line-height: 1.1; color: var(--muted); }
+.lab-score .total.tuned { color: var(--green); }
+.lab-sweep td { text-align: center; font-size: 13px; }
+.lab-sweep td.lab-current { background: #1d3468; outline: 1.5px solid var(--accent); }
+.lab-sweep td.lab-best b { color: var(--green); }
+#labShift { width: 170px; }
+@media (max-width: 900px) { .lab-head { grid-template-columns: 1fr; } }
+
+/* Compact replay/arena chrome so the counterfactual panel is on
+   screen at 1280x800 without shrinking the seed/hash banner away. */
+#screen-replay .controls select, #screen-arena .controls select { max-width: 195px; }
+#screen-replay .controls input, #screen-arena .controls input { width: 72px; }
+.seed-banner.huge { padding: 8px 18px; }
+.seed-banner.huge .v { font-size: 40px; }
+.cf-card { padding: 9px 14px; }
+.cf-chip { padding: 4px 10px; font-size: 12.5px; }
+.cf-detail { padding: 8px 12px; font-size: 14px; }
+.rules-strip { font-size: 12.8px; }
+.bot-panel .score { font-size: 34px; }
+.bot-panel .name { font-size: 24px; }
+.bot-panel .style { min-height: 0; }
+.bid-chip { margin-top: 7px; padding: 6px 12px; font-size: 20px; }
